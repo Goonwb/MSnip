@@ -34,3 +34,4 @@ jobs:
             swift --version
             bash scripts/test-release.sh
           fi
+          bash scripts/test-app-icon.sh

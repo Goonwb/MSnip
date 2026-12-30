@@ -115,3 +115,21 @@ CI 和发版共用 `.github/workflows/release-tests.yml`。测试任务只有仓
 - **Secrets 隔离：** Secrets 只在 `release` 环境里可见，PR 和普通推送触发的 workflow 都拿不到。
 - **第三方 action：** workflow 只用了固定到 commit 的 `actions/checkout`。
 - **签名材料：** 证书导入到临时钥匙串里，job 结束时会删除。
+
+## 图标兼容性检查
+
+默认打包保留多尺寸 `AppIcon.icns`。在 1024 px 画布上，底板宽约 824 px，四边各留约 100 px。裁切标志在底板内定位。
+
+完整 Xcode 26+ 构建还会生成 `Assets.car` 和 `CFBundleIconName`，供 macOS 26 及后续系统使用。前景和传统图标共用裁切标志的矢量坐标，外部遮罩与投影由系统处理。单独运行 `swift scripts/generate-icon.swift /tmp/AppIcon.icon` 可用 Icon Composer 预览。
+
+为避免随包携带两套旧版位图，脚本只对单独编译的图标目录做裁剪。BOM/CAR 布局并非公开 API，升级 Xcode 时需要复核。脚本用 `assetutil` 重建索引、校验目录并比对所有保留条目和图层摘要。两份资源合计不得超过 100,000 字节。缺少工具或验证失败时，打包退回单独的 `.icns` 并输出提示，图标专项回归则报错。将来如引入其他资源目录，请勿对混合目录使用此裁剪脚本。
+
+运行 `bash scripts/test-app-icon.sh` 检查体积、留白、投影和图层。测试创建并签名三个临时应用，比较系统读回的图标。Sequoia 应与仅含 `.icns` 的对照一致，macOS 26 及更新系统应与原始分层目录一致。发版前请在访达与程序坞复核浅色、深色和着色外观。
+
+### macOS 26 / 27 深浅外观预览
+
+| 浅色 | 深色 |
+| --- | --- |
+| <img src="msnip-icon-light.png" width="144" alt="浅色底板与深色裁切线"> | <img src="msnip-icon-dark.png" width="144" alt="深色底板与浅色裁切线"> |
+
+示例由 Xcode 26.3 的 Icon Composer 从同一份 `AppIcon.icon` 导出，展示前景和底板配色。实际桌面留白和光照由系统决定。深色和着色外观共用浅色笔画，浅色和 Sequoia 资源保持不变。

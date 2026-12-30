@@ -145,7 +145,11 @@ if ! otool -l "$MACOS_DIR/$APP_NAME" | awk '$1 == "sectname" && $2 == "__objc_cl
 fi
 
 echo "==> [3/5] 生成纯矢量调色板 PNG 应用图标 AppIcon.icns 并编译本地化文案..."
-swift "$ROOT_DIR/scripts/generate-icon.swift" "$RES_DIR/AppIcon.icns"
+# 不让未知工具链的目录格式破坏原有打包路径。独立图标回归要求分层编译成功。
+if ! bash scripts/build-app-icon.sh "$PACK_DIR/icon" "$RES_DIR" "$MIN_MACOS"; then
+    echo "  ⚠️ 分层资源未通过校验，仅使用传统图标" >&2
+    swift scripts/generate-icon.swift "$RES_DIR/AppIcon.icns"
+fi
 # Resources/<语言>.lproj/*.strings 以 UTF-8 文本打包并去掉整行注释与空行：
 # 二进制 plist 会把含「·」「…」等非 ASCII 字符的英文整串存成 UTF-16，反而比 UTF-8 文本大约 20%。
 # 打包后再校验语法与条目数，与源文件不一致直接中断。
@@ -245,6 +249,10 @@ cat > "$CONTENTS/Info.plist" << EOF
 </plist>
 EOF
 
+if [ -s "$RES_DIR/Assets.car" ]; then
+    plutil -insert CFBundleIconName -string AppIcon "$CONTENTS/Info.plist"
+fi
+
 # 在临时验证包中运行宿主机版本，不启动主应用，也不需要运行交叉编译出的可执行文件。
 CHECK_CONTENTS="$PACK_DIR/Check.app/Contents"
 mkdir -p "$CHECK_CONTENTS/MacOS"
@@ -321,7 +329,6 @@ echo "=========================================="
 echo "✅ 打包完成！"
 echo "  App 路径: $APP_BUNDLE"
 echo "  二进制架构: $(file "$MACOS_DIR/$APP_NAME" | sed 's/.*: //')"
-echo "  图标大小: $(du -sh "$RES_DIR/AppIcon.icns" | awk '{print $1}')"
 echo "  App 总大小: $(du -sh "$APP_BUNDLE" | awk '{print $1}') (${APP_KB} KB ≤ ${SIZE_LIMIT_KB} KB)"
 if [ -n "$ZIP_PATH" ]; then
     echo "  Zip 包大小: $(du -sh "$ZIP_PATH" | awk '{print $1}') ($(basename "$ZIP_PATH"))"

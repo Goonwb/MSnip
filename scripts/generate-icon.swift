@@ -1,86 +1,32 @@
 #!/usr/bin/env swift
 import CoreGraphics
+import SwiftUI
 import Foundation
 import zlib
 
 guard CommandLine.arguments.count >= 2 else {
-    fputs("Usage: generate-icon.swift <output.icns | output-iconset-dir>\n", stderr)
+    fputs("Usage: generate-icon.swift <output.icns | output-iconset-dir | AppIcon.icon>\n", stderr)
     exit(1)
 }
 
 let outPath = CommandLine.arguments[1]
 
 func makeAppleSquircle(in rect: CGRect, radius: CGFloat) -> CGPath {
-    let r = min(radius, min(rect.width, rect.height) * 0.5)
-    let c: CGFloat = 0.445
-    let p = CGMutablePath()
-    let minX = rect.minX, maxX = rect.maxX, minY = rect.minY, maxY = rect.maxY
-    p.move(to: CGPoint(x: minX + r, y: minY))
-    p.addLine(to: CGPoint(x: maxX - r, y: minY))
-    p.addCurve(to: CGPoint(x: maxX, y: minY + r),
-               control1: CGPoint(x: maxX - r * (1 - c), y: minY),
-               control2: CGPoint(x: maxX, y: minY + r * (1 - c)))
-    p.addLine(to: CGPoint(x: maxX, y: maxY - r))
-    p.addCurve(to: CGPoint(x: maxX - r, y: maxY),
-               control1: CGPoint(x: maxX, y: maxY - r * (1 - c)),
-               control2: CGPoint(x: maxX - r * (1 - c), y: maxY))
-    p.addLine(to: CGPoint(x: minX + r, y: maxY))
-    p.addCurve(to: CGPoint(x: minX, y: maxY - r),
-               control1: CGPoint(x: minX + r * (1 - c), y: maxY),
-               control2: CGPoint(x: minX, y: maxY - r * (1 - c)))
-    p.addLine(to: CGPoint(x: minX, y: minY + r))
-    p.addCurve(to: CGPoint(x: minX + r, y: minY),
-               control1: CGPoint(x: minX, y: minY + r * (1 - c)),
-               control2: CGPoint(x: minX + r * (1 - c), y: minY))
-    p.closeSubpath()
-    return p
+    RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: rect).cgPath
 }
 
-/// 纯矢量绘制 MSnip 瑞士纸感裁切图标（严格复刻原版几何比例与配色，零栅格噪点，全分辨率锐利）
-func renderVectorIconRGBA(px: Int) -> [UInt8] {
-    let s = CGFloat(px)
-    let cs = CGColorSpace(name: CGColorSpace.sRGB)!
-    var pixels = [UInt8](repeating: 0, count: px * px * 4)
-    guard let ctx = CGContext(
-        data: &pixels, width: px, height: px, bitsPerComponent: 8, bytesPerRow: px * 4,
-        space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-    ) else { return pixels }
-    ctx.setAllowsAntialiasing(true)
-    ctx.setShouldAntialias(true)
-
-    let pad = s * 0.098
-    let card = CGRect(x: pad, y: pad, width: s - pad * 2, height: s - pad * 2)
-    let corner = card.width * 0.228
-    let squircle = makeAppleSquircle(in: card, radius: corner)
-
-    // 1) 标准 macOS Dock 投影（小尺寸 16px 跳过防模糊）
-    if px >= 32 {
-        ctx.saveGState()
-        ctx.setShadow(
-            offset: CGSize(width: 0, height: -s * 0.018),
-            blur: s * 0.036,
-            color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.34)
-        )
-        ctx.setFillColor(CGColor(srgbRed: 242.0 / 255.0, green: 243.0 / 255.0, blue: 246.0 / 255.0, alpha: 1.0))
-        ctx.addPath(squircle)
-        ctx.fillPath()
-        ctx.restoreGState()
-    }
-
-    // 2) 瑞士纸感纯色底板 + 极细内描边
-    ctx.saveGState()
-    ctx.addPath(squircle)
-    ctx.clip()
-    ctx.setFillColor(CGColor(srgbRed: 242.0 / 255.0, green: 243.0 / 255.0, blue: 246.0 / 255.0, alpha: 1.0))
-    ctx.fill(card)
-
+func drawCrop(in ctx: CGContext, card: CGRect, lightInk: Bool = false) {
     // 坐标系切换至卡片内部 1024×1024 左上角原点标尺，精确绘制裁切双 L 框与钴蓝核心方块
     ctx.saveGState()
     ctx.translateBy(x: card.minX, y: card.maxY)
     ctx.scaleBy(x: card.width / 1024.0, y: -card.height / 1024.0)
 
-    let ink = CGColor(srgbRed: 23.0 / 255.0, green: 25.0 / 255.0, blue: 31.0 / 255.0, alpha: 1.0)
-    let cobalt = CGColor(srgbRed: 37.0 / 255.0, green: 105.0 / 255.0, blue: 230.0 / 255.0, alpha: 1.0)
+    let ink = lightInk
+        ? CGColor(srgbRed: 0.93, green: 0.94, blue: 0.97, alpha: 1)
+        : CGColor(srgbRed: 23.0 / 255.0, green: 25.0 / 255.0, blue: 31.0 / 255.0, alpha: 1.0)
+    let cobalt = lightInk
+        ? CGColor(srgbRed: 0.35, green: 0.62, blue: 1, alpha: 1)
+        : CGColor(srgbRed: 37.0 / 255.0, green: 105.0 / 255.0, blue: 230.0 / 255.0, alpha: 1.0)
     let sw: CGFloat = 72.0
     let half = sw * 0.5
 
@@ -126,14 +72,60 @@ func renderVectorIconRGBA(px: Int) -> [UInt8] {
     ctx.setFillColor(cobalt)
     ctx.fill(CGRect(x: 538, y: 392, width: 91, height: 91))
     ctx.restoreGState()
+}
 
-    // 3) 极细内描边，确保浅色底座在亮色访达与暗色 Dock 下均边缘利落
-    let inset = max(0.5, s * 0.002)
-    ctx.addPath(makeAppleSquircle(in: card.insetBy(dx: inset, dy: inset), radius: corner - inset))
-    ctx.setStrokeColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.085))
-    ctx.setLineWidth(max(1.0, s * 0.004))
-    ctx.strokePath()
-    ctx.restoreGState()
+/// 纯矢量绘制 MSnip 瑞士纸感裁切图标（严格复刻原版几何比例与配色，零栅格噪点，全分辨率锐利）
+func renderVectorIconRGBA(px: Int, foregroundOnly: Bool = false, lightInk: Bool = false) -> [UInt8] {
+    let s = CGFloat(px)
+    let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+    var pixels = [UInt8](repeating: 0, count: px * px * 4)
+    guard let ctx = CGContext(
+        data: &pixels, width: px, height: px, bitsPerComponent: 8, bytesPerRow: px * 4,
+        space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else { return pixels }
+    ctx.setAllowsAntialiasing(true)
+    ctx.setShouldAntialias(true)
+
+    if foregroundOnly {
+        // Icon Composer 在系统遮罩内布局。前景使用底板坐标，不能再加一次 .icns 的透明边距。
+        drawCrop(in: ctx, card: CGRect(x: 0, y: 0, width: s, height: s), lightInk: lightInk)
+    } else {
+        let pad = s * 0.098
+        let card = CGRect(x: pad, y: pad, width: s - pad * 2, height: s - pad * 2)
+        let corner = card.width * 0.228
+        let squircle = makeAppleSquircle(in: card, radius: corner)
+
+        // 1) 标准 macOS Dock 投影（小尺寸 16px 跳过防模糊）
+        if px >= 32 {
+            ctx.saveGState()
+            ctx.setShadow(
+                offset: CGSize(width: 0, height: -s * 0.012),
+                blur: s * 0.026,
+                color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.16)
+            )
+            ctx.setFillColor(CGColor(srgbRed: 242.0 / 255.0, green: 243.0 / 255.0, blue: 246.0 / 255.0, alpha: 1.0))
+            ctx.addPath(squircle)
+            ctx.fillPath()
+            ctx.restoreGState()
+        }
+
+        // 2) 瑞士纸感纯色底板 + 极细内描边
+        ctx.saveGState()
+        ctx.addPath(squircle)
+        ctx.clip()
+        ctx.setFillColor(CGColor(srgbRed: 242.0 / 255.0, green: 243.0 / 255.0, blue: 246.0 / 255.0, alpha: 1.0))
+        ctx.fill(card)
+
+        drawCrop(in: ctx, card: card)
+
+        // 3) 极细内描边，确保浅色底座在亮色访达与暗色 Dock 下均边缘利落
+        let inset = max(0.5, s * 0.002)
+        ctx.addPath(makeAppleSquircle(in: card.insetBy(dx: inset, dy: inset), radius: corner - inset))
+        ctx.setStrokeColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.085))
+        ctx.setLineWidth(max(1.0, s * 0.004))
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
 
     // CoreGraphics 输出预乘 Alpha，PNG 规范要求非预乘（Straight Alpha）
     var i = 0
@@ -338,6 +330,39 @@ func encodePalettePNG(rgba: [UInt8], width: Int, height: Int, maxColors: Int = 2
     }
     chunks.append(("IDAT", zlibBest(raw)))
     return makePNG(width: width, height: height, colorType: 3, chunks: chunks)
+}
+
+if outPath.hasSuffix(".icon") {
+    let dir = URL(fileURLWithPath: outPath)
+    let assets = dir.appendingPathComponent("Assets")
+    try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
+    // 深色与着色外观共享浅色裁切线，避免黑色笔画在深底消失。
+    for (name, lightInk) in [("Crop.png", false), ("CropDark.png", true)] {
+        let rgba = renderVectorIconRGBA(px: 1024, foregroundOnly: true, lightInk: lightInk)
+        try encodeRGBAPNG(rgba: rgba, width: 1024, height: 1024)
+            .write(to: assets.appendingPathComponent(name))
+    }
+    let manifest = """
+    {
+      "fill": { "solid": "srgb:0.94901961,0.95294118,0.96470588,1.00000" },
+      "groups": [{
+        "name": "MSnip",
+        "layers": [{
+          "name": "Crop", "glass": false,
+          "image-name-specializations": [
+            { "value": "Crop.png" },
+            { "appearance": "dark", "value": "CropDark.png" },
+            { "appearance": "tinted", "value": "CropDark.png" }
+          ]
+        }],
+        "shadow": { "kind": "neutral", "opacity": 0 },
+        "translucency": { "enabled": false, "value": 0.5 }
+      }],
+      "supported-platforms": { "squares": "shared" }
+    }
+    """
+    try manifest.write(to: dir.appendingPathComponent("icon.json"), atomically: true, encoding: .utf8)
+    exit(0)
 }
 
 var pngCache: [Int: Data] = [:]
